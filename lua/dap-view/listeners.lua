@@ -12,7 +12,7 @@ local vt = require("dap-view.virtual-text")
 
 local SUBSCRIPTION_ID = "dap-view"
 
-dap.listeners.on_session[SUBSCRIPTION_ID] = function(_, new)
+dap.listeners.on_session[SUBSCRIPTION_ID] = function(old, new)
     if new then
         local config = setup.config
         local term_config = config.windows.terminal
@@ -68,7 +68,14 @@ dap.listeners.on_session[SUBSCRIPTION_ID] = function(_, new)
         -- Setup: any attach configuration, when terminating either the root or any child
         -- (more consistent when terminating a child)
         -- View: sessions
-        vim.schedule(refresher.refresh_session_based_views)
+        vim.schedule(function()
+            -- Session teardown also covers adapter failures and exits without a DAP event.
+            -- Recheck after scheduling in case another session has already started.
+            if old and setup.auto_closes() and not dap.session() then
+                require("dap-view.actions").close(setup.config.auto_toggle ~= "keep_terminal")
+            end
+            refresher.refresh_session_based_views()
+        end)
     end
     -- Custom, conditional views may have gone stale after the session switch
     vim.schedule(winbar.redraw_controls)
@@ -251,27 +258,11 @@ end
 local auto_open = { "attach", "launch" }
 
 for _, listener in ipairs(auto_open) do
-    dap.listeners.before[listener][SUBSCRIPTION_ID] = function()
+    dap.listeners.before[listener][SUBSCRIPTION_ID] = function(_, err)
         local auto_toggle = setup.config.auto_toggle
 
-        if auto_toggle and auto_toggle ~= "open_term" then
+        if not err and auto_toggle and auto_toggle ~= "open_term" then
             require("dap-view.actions").open()
-        end
-    end
-end
-
-local auto_close = { "event_terminated", "disconnect" }
-
-for _, listener in ipairs(auto_close) do
-    dap.listeners.before[listener][SUBSCRIPTION_ID] = function()
-        local auto_toggle = setup.config.auto_toggle
-
-        if auto_toggle and auto_toggle ~= "open_term" and auto_toggle ~= "open" then
-            -- Auto toggle is a bit ambiguous if there are multiple sessions running
-            -- Should we call close if a single session is finished, even if others are running?
-            if vim.tbl_count(dap.sessions()) <= 1 then
-                require("dap-view.actions").close(not (auto_toggle == "keep_terminal"))
-            end
         end
     end
 end

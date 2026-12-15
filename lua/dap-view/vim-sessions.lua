@@ -130,7 +130,11 @@ M.load_session_hook = function()
                 -- Must schedule to properly restore breakpoints
                 -- Otherwise might restore before the signs load
                 -- NOTE: restoring the actual breakpoints is done by another plugin
-                vim.schedule(function() require("dap-view.actions").open() end)
+                vim.schedule(function()
+                    if not setup.auto_closes() or require("dap").session() then
+                        require("dap-view.actions").open()
+                    end
+                end)
 
                 restored = true
             end
